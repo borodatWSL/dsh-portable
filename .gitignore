@@ -1,0 +1,16 @@
+node_modules/
+dist/
+out/
+build-out/
+artifacts/
+.cache/
+data/
+.env
+.env.*
+.credentials*
+*.tar.gz
+*.zip
+*.sha256
+*.log
+.DS_Store
+Thumbs.db

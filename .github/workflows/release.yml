@@ -1,0 +1,128 @@
+name: Release Portable Bundle
+
+on:
+  workflow_dispatch:
+    inputs:
+      dsh_version:
+        description: '@deepseek-ai/dsh version or dist-tag'
+        required: false
+        default: 'latest'
+      strip_npm:
+        description: 'Strip npm/npx from Node runtimes (--no-npm)'
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-multi-os:
+    runs-on: ubuntu-latest
+    outputs:
+      archive_name: ${{ steps.build.outputs.archive_name }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Determine version tag
+        id: meta
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=portable-$(date -u +%Y%m%d-%H%M)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build multi-OS shared portable bundle & run Linux smoke test
+        id: build
+        shell: bash
+        run: |
+          DSH_VER="${{ github.event.inputs.dsh_version || 'latest' }}"
+          EXTRA_ARGS=""
+          if [ "${{ github.event.inputs.strip_npm }}" = "true" ]; then
+            EXTRA_ARGS="--no-npm"
+          fi
+          mkdir -p artifacts
+          node src/cli.mjs \
+            --dest ./build-out \
+            --dsh-version "$DSH_VER" \
+            --targets win-x64,linux-x64,mac-arm64 \
+            --layout shared \
+            --smoke \
+            $EXTRA_ARGS \
+            --out ./artifacts/dsh-portable-multi.tar.gz
+          echo "archive_name=dsh-portable-multi.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-bundle
+          path: artifacts/*
+
+  verify-cross-os:
+    needs: build-multi-os
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-bundle
+          path: bundle
+
+      - name: Verify extracted portable launchers on Linux
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          mkdir -p extracted
+          tar -xzf bundle/dsh-portable-multi.tar.gz -C extracted
+          ./extracted/dsh-doctor.sh --deep
+          ./extracted/dsh.sh --version
+          ./extracted/dsh.sh web --dump-config >/dev/null
+
+      - name: Verify extracted portable launchers on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          mkdir -p extracted
+          tar -xzf bundle/dsh-portable-multi.tar.gz -C extracted
+          ./extracted/dsh-doctor.command --deep
+          ./extracted/dsh.command --version
+          ./extracted/dsh.command web --dump-config >/dev/null
+
+      - name: Verify extracted portable launchers on Windows
+        if: runner.os == 'Windows'
+        shell: cmd
+        run: |
+          mkdir extracted
+          tar -xf bundle\dsh-portable-multi.tar.gz -C extracted
+          call extracted\dsh-doctor.cmd --deep
+          if errorlevel 1 exit /b 1
+          call extracted\dsh.cmd --version
+          if errorlevel 1 exit /b 1
+          call extracted\dsh.cmd web --dump-config >nul
+          if errorlevel 1 exit /b 1
+
+  publish-release:
+    needs: [build-multi-os, verify-cross-os]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: portable-bundle
+          path: release-files
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.build-multi-os.outputs.tag }}
+          files: |
+            release-files/dsh-portable-multi.tar.gz
+            release-files/dsh-portable-multi.tar.gz.sha256
