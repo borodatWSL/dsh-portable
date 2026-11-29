@@ -1,11 +1,8 @@
 [Русский](README.md) · [English](README.en.md) · [简体中文](README.zh-CN.md)
 
-[![YouTube](https://img.shields.io/badge/YouTube-Смотреть_разбор-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](ССЫЛКА_НА_ВИДЕО)
+[![YouTube](https://img.shields.io/badge/YouTube-Смотреть_разбор-FF0000?style=for-the-badge&logo=youtube&logoColor=white)](https://youtu.be/uDomX-6ELwA)
 [![Telegram](https://img.shields.io/badge/Telegram-@wslprod-26A5E4?style=for-the-badge&logo=telegram&logoColor=white)](https://t.me/wslprod)
 [![Site](https://img.shields.io/badge/Site-neyroutine.ru-111111?style=for-the-badge&logo=google-chrome&logoColor=white)](https://neyroutine.ru)
-
-### Видео-инструкция
-[![Смотреть на YouTube](https://img.youtube.com/vi/ID_ВИДЕО/maxresdefault.jpg)](ССЫЛКА_НА_ВИДЕО)
 
 # dsh-portable
 
