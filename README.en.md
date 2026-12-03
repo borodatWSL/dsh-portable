@@ -72,7 +72,15 @@ node src/cli.mjs --dest ./dist/win --targets win-x64 --layout isolated --out ./d
 
 ## Installing a Built Archive onto USB or Local Disk
 
-Format your USB flash drive as **exFAT** (USB 3.0+ recommended) so Windows, Linux, and macOS can all read and write to it.
+### USB Drive Requirements (Capacity & Speed)
+
+The extracted multi-OS bundle (`win-x64` + `linux-x64` + `mac-arm64` + `app/`) takes **~1.2 GiB** (`1214 MiB`, `19,754` small files); the compressed archive is **~423 MiB**. `dsh-doctor` also checks for at least `512 MiB` free space and benchmarks durable (`fsync`) write speed.
+
+- **Capacity:** **4 GB minimum**, **8–32 GB+ recommended** for compressed chat sessions (`sessions/`), projection caches (`storages/`), and wear headroom.
+- **Filesystem:** **exFAT** for seamless read/write compatibility across Windows, Linux, and macOS.
+- **Speed:**
+  - **USB 3.0 / 3.1 / 3.2 required** (or an external USB SSD). Old/cheap USB 2.0 sticks (`0.4–2 MB/s`) can take hours to copy ~20k small files and frequently fail mid-copy.
+  - **Write threshold:** `dsh-doctor` warns when a durable `1 MiB` `fsync` write exceeds `250 ms` (**`< ~4 MB/s`**). For practical responsiveness, use a flash drive with **15–20+ MB/s** sustained sequential write (ideally **40–50+ MB/s** write and **100+ MB/s** read, or a pocket USB SSD).
 
 ### Verify checksum
 
@@ -94,13 +102,13 @@ tar -xzf dsh-portable-<version>.tar.gz -C /path/to/usb/dsh-portable
 ```
 
 **Windows 10/11:**
-Because the bundle contains many small files inside `node_modules`, extracting to a local SSD first and copying to USB with `robocopy` is significantly faster than extracting directly onto a flash drive:
+Extract to a fast local SSD first, verify `dsh-doctor.cmd` there, then copy to USB using single-threaded `robocopy` (without `/MT:8`) and save the full log to a file:
 ```bat
 mkdir C:\Temp\dsh-portable
 tar -xzf dsh-portable-<version>.tar.gz -C C:\Temp\dsh-portable
-robocopy C:\Temp\dsh-portable E:\dsh-portable /E /MT:8 /R:2 /W:1 /ETA
+robocopy C:\Temp\dsh-portable E:\dsh-portable /E /R:2 /W:2 /NP /LOG:C:\Temp\dsh-copy.log
 ```
-*(Replace `E:` with your USB drive letter; `robocopy` exit codes `0–7` indicate success.)*
+*(Replace `E:` with your USB drive letter; `robocopy` exit codes `0–7` indicate success. Avoid `/MT:8` on ordinary USB flash drives — 8 concurrent write threads can overload budget flash controllers on `exFAT` and trigger `ERROR 1392`; `/MT` should only be used on fast external SSDs.)*
 
 ### Pre-flight self-check
 
@@ -260,10 +268,17 @@ node tools/relink.mjs --sessions win-x64/data/sessions --cwd "F:\projects\demo" 
 
 **Fix:** Launch `web` or `headless "<task>"`.
 
-### 9. Slow startup or session corruption on cheap flash drives
-**Cause:** Nearly 20,000 small files plus periodic `exFAT` writes (un-journaled filesystem).
+### 9. `robocopy` `ERROR 1392`, `node.exe is not compatible` (Error 216), slow USB, or corrupted sessions
+**Cause:**
+- `robocopy` reports `ERROR 1392 (0x00000570) — The file or directory is corrupted and unreadable` when a slow/failing USB controller drops out under long multi-threaded writes (especially `/MT:8` on USB 2.0 or counterfeit-capacity sticks), corrupting `exFAT`, or when the source drive itself has errors. A corrupted `win-x64\node\node.exe` then fails with `This version of ...\node.exe is not compatible with the version of Windows you're running`.
+- Error 216 (`ERROR_EXE_MACHINE_TYPE_MISMATCH`) also occurs if you try to launch 64-bit `win-x64\node\node.exe` on **32-bit (`x86`) Windows 10** or **Windows 10 ARM64** (Windows x64 emulation requires Windows 11).
+- Because `exFAT` is un-journaled, unplugging mid-write can corrupt active `sessions/` logs.
 
-**Fix:** Use a USB 3.0+ flash drive or portable SSD, benchmark with `dsh-doctor --deep`, and **always** Safely Eject before unplugging.
+**Fix:**
+1. Test the extracted folder directly on your local SSD first (`C:\Temp\dsh-portable\win-x64\node\node.exe -v` and `dsh-doctor.cmd --deep`).
+2. Confirm your OS is 64-bit x64 (`[Environment]::Is64BitOperatingSystem` in PowerShell).
+3. Run `chkdsk E: /f` or replace the drive with a reliable USB 3.0+ stick (`>= 15–20 MB/s` sustained write), plug directly into the PC/motherboard port, and copy **without `/MT:8`** (`/E /R:2 /W:2 /NP /LOG:C:\Temp\dsh-copy.log`).
+4. **Always** Safely Eject before unplugging, and check durable write speed with `dsh-doctor --deep`.
 
 ---
 

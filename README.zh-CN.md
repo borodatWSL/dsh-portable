@@ -72,7 +72,15 @@ node src/cli.mjs --dest ./dist/win --targets win-x64 --layout isolated --out ./d
 
 ## 将成品压缩包安装到 U 盘或本地目录
 
-建议将 U 盘格式化为 **exFAT**（推荐 USB 3.0 及以上高速盘），以便 Windows、Linux 和 macOS 共同读写。
+### U 盘容量与速度要求
+
+完整的多平台便携包（`win-x64` + `linux-x64` + `mac-arm64` + `app/`）解压后约占 **1.2 GiB**（`1214 MiB`，共 `19,754` 个小文件），压缩包约 **423 MiB**。此外 `dsh-doctor` 会检查至少 **512 MiB** 可用空间并测试同步持久化写入（`fsync`）吞吐。
+
+- **建议容量：** 最低 **4 GB**，推荐 **8–32 GB 及以上**，以便容纳压缩会话（`sessions/`）、索引缓存（`storages/`）与闪存磨损余量。
+- **文件系统：** 建议格式化为 **exFAT**，以便 Windows、Linux 与 macOS 共同读写。
+- **读写速度：**
+  - **必须使用 USB 3.0 / 3.1 / 3.2 高速 U 盘**（或便携 USB SSD）。老旧/廉价 USB 2.0 U 盘（`0.4–2 MB/s`）复制近两万个小文件可能耗时数小时且极易在途中掉盘或损坏。
+  - **写入门槛：** 当 `1 MiB` 持久化写入（`fsync`）耗时超过 `250 ms`（低于约 **4 MB/s**）时 `dsh-doctor` 会发出警告。实际使用建议持续顺序写入至少 **15–20 MB/s**（推荐写入 **40–50+ MB/s**、读取 **100+ MB/s**，或使用便携 SSD）。
 
 ### 校验压缩包哈希
 
@@ -94,13 +102,13 @@ tar -xzf dsh-portable-<version>.tar.gz -C /path/to/usb/dsh-portable
 ```
 
 **Windows 10/11：**
-由于 `node_modules` 内小文件较多，建议先解压到本地 SSD，再用 `robocopy` 复制到 U 盘（比直接在 U 盘解压或资源管理器拷贝更快更稳）：
+请先解压到本地高速 SSD 并运行 `dsh-doctor.cmd` 确认正常，再用**单线程 `robocopy`（不要加 `/MT:8`）**复制到 U 盘，并将完整日志保存到文件：
 ```bat
 mkdir C:\Temp\dsh-portable
 tar -xzf dsh-portable-<version>.tar.gz -C C:\Temp\dsh-portable
-robocopy C:\Temp\dsh-portable E:\dsh-portable /E /MT:8 /R:2 /W:1 /ETA
+robocopy C:\Temp\dsh-portable E:\dsh-portable /E /R:2 /W:2 /NP /LOG:C:\Temp\dsh-copy.log
 ```
-*（将 `E:` 替换为你的 U 盘盘符；`robocopy` 返回码 `0–7` 均表示成功。）*
+*（将 `E:` 替换为你的 U 盘盘符；`robocopy` 返回码 `0–7` 均表示成功。普通 U 盘请勿使用 `/MT:8`——8 线程并发写入容易压垮低端主控并破坏 `exFAT` 引发 `ERROR 1392`；仅在外置 USB SSD 上才建议使用多线程参数。）*
 
 ### 首次运行前自检
 
@@ -260,10 +268,17 @@ node tools/relink.mjs --sessions win-x64/data/sessions --cwd "F:\projects\demo" 
 
 **解决：** 使用 `web` 或 `headless "任务内容"`。
 
-### 9. 廉价 U 盘卡顿或意外拔出导致会话损坏
-**原因：** 构建 tree 含近两万个小文件且会话日志定期写入；`exFAT` 本身没有文件系统日志保护。
+### 9. `robocopy` 报错 `ERROR 1392`、`node.exe is not compatible`（错误 216）、卡顿或会话损坏
+**原因：**
+- 当使用 `/MT:8` 向低速/劣质 U 盘（USB 2.0 或扩容盘）长时间并发写入导致主控掉盘、`exFAT` 损坏（或源盘本身存在坏道）时，`robocopy` 会报 `ERROR 1392 (0x00000570) — The file or directory is corrupted and unreadable`。随后损坏的 `win-x64\node\node.exe` 会触发 Windows 提示 `This version of ...\node.exe is not compatible with the version of Windows you're running`。
+- 此外，若在 **32 位（`x86`）Windows 10** 或 **Windows 10 ARM64**（仅 Windows 11 支持 x64 模拟）上运行 64 位 `win-x64\node\node.exe`，同样会直接触发错误 216。
+- `exFAT` 没有文件系统日志，写入中途直接拔盘会损坏 `sessions/` 会话记录。
 
-**解决：** 使用 USB 3.0+ 高速 U 盘或便携固态盘，可用 `dsh-doctor --deep` 测试写入吞吐；拔出前**务必**使用系统「安全弹出」功能。
+**解决：**
+1. 先直接在本地 SSD 解压目录测试（`C:\Temp\dsh-portable\win-x64\node\node.exe -v` 与 `dsh-doctor.cmd --deep`）。
+2. 确认当前系统为 64 位 x64（PowerShell 中 `[Environment]::Is64BitOperatingSystem` 为 `True`）。
+3. 运行 `chkdsk E: /f` 修复，或更换持续写入 `>= 15–20 MB/s` 的可靠 USB 3.0+ U 盘，直连电脑主板 USB 口并**去掉 `/MT:8`** 单线程复制（`/E /R:2 /W:2 /NP /LOG:C:\Temp\dsh-copy.log`）。
+4. 拔盘前**务必**使用系统「安全弹出」，并可用 `dsh-doctor --deep` 测试实际持久化写入速度。
 
 ---
 
